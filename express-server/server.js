@@ -9,6 +9,7 @@ const app = express()
 const fs = require('fs'),
   http = require('http'),
   https = require('https'),
+  tls = require('tls'),
   crypto = require('crypto');
 // const bodyParser = require('body-parser');
 // const fileUpload = require('express-fileupload');
@@ -25,6 +26,17 @@ try { sharp = require('sharp'); } catch (e) { console.warn('[og] sharp not insta
 // уменьшает размер SSR-HTML карточек матча/клуба и /sitemap.xml — особенно
 // для бот-краулеров. Должно идти ПЕРВЫМ middleware, до static и роутов.
 app.use(compression());
+
+const aistella = express();
+const aistellaRoot = path.resolve(__dirname, '..', 'aistella');
+aistella.use(express.static(aistellaRoot));
+aistella.get('/app/*', (req, res) => {
+  res.sendFile(path.join(aistellaRoot, 'app', 'index.html'));
+});
+app.use((req, res, next) => {
+  if (req.headers.host?.split(':')[0].toLowerCase() === 'aistella.ru') return aistella(req, res);
+  next();
+});
 
 // Keep-alive HTTPS-агент для запросов на total-API (api.fc-sever.ru:83).
 // Без него каждый /match/:id и /team/:slug делает TLS-handshake (~150-300ms).
@@ -287,8 +299,17 @@ const options = {
   // key: fs.readFileSync('./cert/private.pem'),
   // cert: fs.readFileSync('./cert/public.pem'),
   key: fs.readFileSync('/etc/letsencrypt/live/fc-sever.ru/privkey.pem'),
-  cert: fs.readFileSync('/etc/letsencrypt/live/fc-sever.ru/fullchain.pem')
+  cert: fs.readFileSync('/etc/letsencrypt/live/fc-sever.ru/fullchain.pem'),
+  SNICallback: (servername, callback) => {
+    callback(null, servername === 'aistella.ru' ? aistellaContext : fcSeverContext);
+  }
 };
+
+const fcSeverContext = tls.createSecureContext({ key: options.key, cert: options.cert });
+const aistellaContext = tls.createSecureContext({
+  key: fs.readFileSync('/etc/letsencrypt/live/aistella.ru/privkey.pem'),
+  cert: fs.readFileSync('/etc/letsencrypt/live/aistella.ru/fullchain.pem')
+});
 
 const pathMap = new Set([
   '/news',
